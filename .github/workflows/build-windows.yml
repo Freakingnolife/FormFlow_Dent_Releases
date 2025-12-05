@@ -1,0 +1,124 @@
+name: Build Windows Executable
+
+on:
+  # Manual trigger - you control when to build
+  workflow_dispatch:
+    inputs:
+      version_tag:
+        description: 'Version tag (e.g., v0.4.4)'
+        required: false
+        default: ''
+      create_release:
+        description: 'Create GitHub Release?'
+        required: false
+        default: 'false'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
+
+  # Auto-build on version tags
+  push:
+    tags:
+      - 'formflow-v*'
+
+permissions:
+  contents: write  # Required for creating releases
+
+jobs:
+  build-windows:
+    name: Build Windows EXE
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: 📋 Build Started
+        run: |
+          echo "🚀 Starting Windows build"
+          echo "📦 Building commit: ${{ github.sha }}"
+          echo "👤 Triggered by: ${{ github.actor }}"
+
+      - name: 📥 Checkout Code
+        uses: actions/checkout@v4
+
+      - name: 🐍 Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: 'pip'
+
+      - name: 📦 Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller pillow requests cryptography python-jose
+
+      - name: 🔨 Build with PyInstaller
+        run: |
+          echo "Building FormFlow Dent..."
+          pyinstaller --clean -y FormFlow_Dent_Standalone.spec
+          echo "✓ Build completed"
+
+      - name: 📊 List Build Output
+        run: |
+          echo "Build output:"
+          dir dist
+          dir dist\FormFlow_Dent
+          echo ""
+          echo "Executable size:"
+          dir dist\FormFlow_Dent\*.exe
+
+      - name: 📦 Create ZIP Archive
+        run: |
+          $version = if ("${{ github.event.inputs.version_tag }}") { "${{ github.event.inputs.version_tag }}" } else { "dev" }
+          $zipName = "FormFlow_Dent_Windows_$version.zip"
+          Compress-Archive -Path "dist\FormFlow_Dent\*" -DestinationPath "dist\$zipName"
+          echo "Created: dist\$zipName"
+
+      - name: 📤 Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FormFlow_Dent_Windows
+          path: dist/FormFlow_Dent/
+          retention-days: 30
+
+      - name: 📤 Upload ZIP Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FormFlow_Dent_Windows_ZIP
+          path: dist/FormFlow_Dent_Windows_*.zip
+          retention-days: 30
+
+      - name: 🏷️ Create Release
+        if: github.event.inputs.create_release == 'true' || startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v1
+        with:
+          tag_name: ${{ github.event.inputs.version_tag || github.ref_name }}
+          name: FormFlow Dent ${{ github.event.inputs.version_tag || github.ref_name }}
+          draft: true
+          files: |
+            dist/FormFlow_Dent_Windows_*.zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: ✅ Build Summary
+        if: success()
+        run: |
+          echo ""
+          echo "=========================================="
+          echo "✅ BUILD SUCCESSFUL"
+          echo "=========================================="
+          echo ""
+          echo "📦 Artifact: FormFlow_Dent_Windows"
+          echo "📁 Download from: Actions > This workflow run > Artifacts"
+          echo ""
+
+      - name: ❌ Build Failed
+        if: failure()
+        run: |
+          echo ""
+          echo "=========================================="
+          echo "❌ BUILD FAILED"
+          echo "=========================================="
+          echo ""
+          echo "⚠️  Check the logs above for errors"
+          echo ""
